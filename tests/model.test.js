@@ -4274,6 +4274,45 @@ test('the constants README quotes are the constants the model uses', () => {
     [actPct, ctxGiB, lo, hi]);
 });
 
+test('the single-stream accuracy the docs quote is what the engine gives', () => {
+  /* "within ~4%" stood in both files with nothing deriving it, and matched neither
+     the suite's own scoring nor the models that were measured. Both setups are
+     computed here, and every figure either file prints is held to them. */
+  const real = { '8b-rtx4090-24': { params: 8.19, layers: 36 }, '14b-rtx4090-24': { params: 14.77, layers: 40 } };
+  const singles = scoringPlan(benchmarks.data, GPU_TABLE).filter(e => e.b.mode === 'single');
+  assert.deepStrictEqual(singles.map(e => e.key), Object.keys(real),
+    'the measured single-stream entries changed: re-derive the accuracy in README.md and docs/MODEL.md');
+  const asRun = singles.map(({ key }) => computeInference(stateFor(GPU_TABLE['rtx4090-24'], {
+    ...real[key], bytesPerParam: 0.63, contextLength: 16384, concurrency: 1,
+  })).singleStreamTokS);
+  const asScored = singles.map(e => e.ours);
+  const pct = (est) => est.map((v, i) => Math.round((v / singles[i].b.tokS - 1) * 100));
+  const low = pct(asRun).map(p => -p), high = pct(asScored);
+  assert.ok([...low, ...high].every(p => p > 0), `an error changed sign: low ${low}, high ${high}`);
+
+  const modelDoc = fs.readFileSync(path.join(ROOT, 'docs', 'MODEL.md'), 'utf8');
+  const nums = (doc, re, what) => {
+    const m = doc.match(re);
+    assert.ok(m, `${what} is no longer stated in the expected shape`);
+    return m.slice(1).map(Number);
+  };
+  // The setup a reader would type in to repeat the first row, not only its results.
+  assert.deepStrictEqual(nums(modelDoc, /Real sizes: ([\d.]+)B with (\d+) layers, ([\d.]+)B with (\d+);/, 'MODEL.md, the real sizes'),
+    Object.values(real).flatMap(r => [r.params, r.layers]));
+  assert.deepStrictEqual(nums(readmeDoc, /the estimates run (\d+)–(\d+)% low/, 'README.md, real setup'), low);
+  assert.deepStrictEqual(nums(readmeDoc, /they run (\d+)–(\d+)% high/, 'README.md, suite setup'), high);
+  assert.deepStrictEqual(nums(modelDoc, /0\.63 B\/param \| (\d+), (\d+)% low \| (\d+), (\d+)% low/, 'MODEL.md, real setup'),
+    [asRun[0], low[0], asRun[1], low[1]]);
+  assert.deepStrictEqual(nums(modelDoc, /0\.5 B\/param \| (\d+), (\d+)% high \| (\d+), (\d+)% high/, 'MODEL.md, suite setup'),
+    [asScored[0], high[0], asScored[1], high[1]]);
+  // The headline bound: true of every row, and not padded far past the worst one.
+  const worst = Math.max(...low, ...high);
+  for (const [doc, name] of [[readmeDoc, 'README.md'], [modelDoc, 'docs/MODEL.md']]) {
+    const [bound] = nums(doc, /[Ss]ingle-stream lands within (\d+)%/, `${name}, the bound`);
+    assert.ok(bound >= worst && bound <= worst + 2, `${name} says within ${bound}%, the worst is ${worst}%`);
+  }
+});
+
 test('the project-structure listing names files that exist', () => {
   const block = readmeDoc.match(/## Project structure\n+```\n([\s\S]*?)```/);
   assert.ok(block, 'README.md no longer carries a project-structure block');
