@@ -4274,6 +4274,69 @@ test('the constants README quotes are the constants the model uses', () => {
     [actPct, ctxGiB, lo, hi]);
 });
 
+test('the single-stream accuracy the docs quote is what the engine gives', () => {
+  /* "within ~4%" stood in both files with nothing deriving it. Here the setups are
+     read out of the docs, run through the engine, and every figure either file
+     prints is held to the result — so the description is pinned with the numbers. */
+  const modelDoc = fs.readFileSync(path.join(ROOT, 'docs', 'MODEL.md'), 'utf8');
+  const nums = (doc, re, what) => {
+    const m = doc.match(re);
+    assert.ok(m, `${what} is no longer stated in the expected shape`);
+    return m.slice(1).map(Number);
+  };
+  const singles = scoringPlan(benchmarks.data, GPU_TABLE).filter(e => e.b.mode === 'single');
+  assert.deepStrictEqual(singles.map(e => e.key), ['8b-rtx4090-24', '14b-rtx4090-24'],
+    'the measured single-stream entries changed: re-derive the accuracy in README.md and docs/MODEL.md');
+  assert.ok(singles.every(e => /llama\.cpp \(not vLLM\)/.test(e.b.note)), 'an entry is no longer marked llama.cpp');
+  assert.match(readmeDoc, /on only two entries, and both are llama\.cpp measurements on an RTX 4090, not vLLM/);
+  const measured = singles.map(e => e.b.tokS);
+  assert.deepStrictEqual(nums(modelDoc, /\| 8B, (\d+) tok\/s measured \| 14B, (\d+) tok\/s measured \|/, 'MODEL.md, the measurements'), measured);
+
+  /* The engine rounds to whole tok/s, which moves these percentages by up to a
+     point. Single-stream decode is linear in bandwidth, so a card 1000x as fast
+     gives three more digits. */
+  const card = GPU_TABLE['rtx4090-24'], fast = { ...card, bw: card.bw * 1000 };
+  const [ctxK] = nums(modelDoc, /both measurements are at (\d+)K context/, 'MODEL.md, the context');
+  const run = (params, layers, bytesPerParam) => computeInference(stateFor(fast, {
+    params, layers, bytesPerParam, contextLength: ctxK * 1024, concurrency: 1,
+  })).singleStreamTokS / 1000;
+  const off = (est) => est.map((v, i) => Math.round((v / measured[i] - 1) * 100));
+
+  const [p8, l8, p14, l14, realBpp] = nums(modelDoc,
+    /Real sizes: ([\d.]+)B with (\d+) layers, ([\d.]+)B with (\d+); Q4_K_M at ([\d.]+) B\/param/, 'MODEL.md, the real sizes');
+  // From the two config.json files and parameter counts on Hugging Face (Qwen/Qwen3-8B, -14B).
+  assert.deepStrictEqual([p8, l8, p14, l14], [8.19, 36, 14.77, 40]);
+  assert.deepStrictEqual([realBpp], nums(html, /<option value="([\d.]+)" data-q="gguf">GGUF Q4_K_M/, "the page's Q4_K_M size"));
+  assert.match(readmeDoc, /this tool's own Q4_K_M size/);
+  const asRun = [run(p8, l8, realBpp), run(p14, l14, realBpp)];
+
+  const [s8, s14, sL, sBpp] = nums(modelDoc,
+    /As the test suite scores them: (\d+)B and (\d+)B, (\d+) layers, ([\d.]+) B\/param/, 'MODEL.md, the suite setup');
+  assert.deepStrictEqual(nums(readmeDoc, /a generic (\d+)-layer model at ([\d.]+) bytes per parameter/, 'README.md, the suite setup'), [sL, sBpp]);
+  const asScored = [run(s8, sL, sBpp), run(s14, sL, sBpp)];
+  assert.deepStrictEqual(asScored.map(Math.round), singles.map(e => e.ours),
+    'the setup the docs describe is not the one this suite scores with');
+
+  const low = off(asRun).map(p => -p), high = off(asScored);
+  assert.ok([...low, ...high].every(p => p > 0), `an error changed sign: low ${low}, high ${high}`);
+  assert.deepStrictEqual(nums(readmeDoc, /the estimates run (\d+)–(\d+)% low/, 'README.md, real setup'), low);
+  assert.deepStrictEqual(nums(readmeDoc, /they run (\d+)–(\d+)% high/, 'README.md, suite setup'), high);
+  assert.deepStrictEqual(nums(modelDoc, /B\/param \| (\d+), (\d+)% low \| (\d+), (\d+)% low/, 'MODEL.md, real setup'),
+    [Math.round(asRun[0]), low[0], Math.round(asRun[1]), low[1]]);
+  assert.deepStrictEqual(nums(modelDoc, /B\/param \| (\d+), (\d+)% high \| (\d+), (\d+)% high/, 'MODEL.md, suite setup'),
+    [Math.round(asScored[0]), high[0], Math.round(asScored[1]), high[1]]);
+
+  /* The headline bound: true of every row, not padded past the worst one, and the
+     only one stated. MODEL.md also quotes the withdrawn 4%, as withdrawn. */
+  const worst = Math.max(...low, ...high);
+  const claims = (doc) => [...doc.matchAll(/within (?:about )?~?(\d+)%/g)].map(m => Number(m[1]));
+  const [bound] = nums(readmeDoc, /single-stream lands within (\d+)%/, 'README.md, the bound');
+  assert.ok(bound >= worst && bound <= worst + 2, `README.md says within ${bound}%, the worst is ${worst}%`);
+  assert.deepStrictEqual(claims(readmeDoc), [bound], 'README.md states another accuracy bound');
+  assert.match(modelDoc, /Earlier versions of this page said "within ~4%"; neither setup gives that\./);
+  assert.deepStrictEqual(claims(modelDoc), [bound, 4], 'docs/MODEL.md states another accuracy bound');
+});
+
 test('the project-structure listing names files that exist', () => {
   const block = readmeDoc.match(/## Project structure\n+```\n([\s\S]*?)```/);
   assert.ok(block, 'README.md no longer carries a project-structure block');

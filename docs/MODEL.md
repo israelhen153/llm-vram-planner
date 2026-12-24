@@ -206,11 +206,20 @@ Because AWQ and GPTQ are W4A16: the weights are stored 4-bit and the kernel dequ
 Scaling the ceiling by `1 / bytes_per_param` is the intuitive version of this fix and it is wrong: it would hand AWQ a 4× compute ceiling it does not have. 4-bit's real win is memory traffic, and the model already books it — once — in the decode roofline's denominator.
 
 **"Isn't a roofline just an upper bound?"**
-Yes, and it is labelled as a ceiling in the UI. Single-stream lands within ~4% of measurements because at B=1 the model is genuinely bandwidth-bound and there is little else to lose. Aggregate runs optimistic because real scheduling, prefill interleaving and preemption are not modelled.
+The aggregate figure is, and the UI shows it with the lower range measured batches reach. Single-stream lands within 15% of the two measurements there are, because at B=1 decode is bandwidth-bound and there is less else to lose. It can land on either side of them: 70% MBU is a typical value, not a maximum, so the single-stream figure is an estimate rather than a ceiling. Aggregate runs optimistic because real scheduling, prefill interleaving and preemption are not modelled.
 
 The UI also shows the inverse of that optimism as an observed band: 40–91% of the ceiling, which is the 1.1–2.5× figure turned upside down. The band is not a promise — it is the spread of the measured batch entries in `benchmarks/data.json` against their matching saturated estimates, and the test suite re-derives it from that data so the displayed constants cannot drift from the evidence.
 
-Caveat on that ~4%: both single-stream entries in `benchmarks/data.json` (`8b-rtx4090-24`, `14b-rtx4090-24`) are llama.cpp numbers, not vLLM — their `note` fields say so. The agreement is evidence that the bandwidth roofline is right about B=1 decode, which is engine-independent physics. It is not evidence about vLLM specifically. Single-stream vLLM measurements are the most valuable contribution this dataset could receive.
+Where that 15% comes from: both measurements are at 16K context, of Qwen3 8B and Qwen3 14B at Q4_K_XL ([Hardware Corner](https://www.hardware-corner.net/gpu-ranking-local-llm/)). The tool has no Q4_K_XL setting; Q4_K_M is the closest. The answer depends on what you assume about the model. Both rows use 8 KV heads, a head dimension of 128 and a BF16 KV cache, and the percentages are taken before the speeds are rounded:
+
+| Assumed model | 8B, 104 tok/s measured | 14B, 69 tok/s measured |
+|---|---|---|
+| Real sizes: 8.19B with 36 layers, 14.77B with 40; Q4_K_M at 0.63 B/param | 93, 10% low | 59, 15% low |
+| As the test suite scores them: 8B and 14B, 32 layers, 0.5 B/param | 115, 10% high | 77, 12% high |
+
+The first row is the closer match to what was run. Earlier versions of this page said "within ~4%"; neither setup gives that.
+
+Caveat on both rows: both single-stream entries in `benchmarks/data.json` (`8b-rtx4090-24`, `14b-rtx4090-24`) are llama.cpp numbers, not vLLM — their `note` fields say so. The agreement is evidence that the bandwidth roofline is roughly right about B=1 decode, which is limited by memory bandwidth in any engine. It is not evidence about vLLM specifically. Single-stream vLLM measurements are the most valuable contribution this dataset could receive.
 
 **"Why is your KV cache smaller than every other calculator for Gemma?"**
 Because Gemma 4 interleaves 25 sliding-window layers with 5 global ones. Most calculators charge all 30 as full attention. At 128K that is a 5× overstatement. The config.json is the authority: `layer_types` lists `sliding_attention` and `full_attention` per layer.
