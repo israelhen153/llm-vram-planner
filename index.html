@@ -847,7 +847,7 @@ function parseSafetensorsIndex(data, source) {
    a plain space. The PDF prints them as a space or breaks its line there, and a newline
    split the command. The same ranges and words as MODEL_PATH_REFUSED_CHARS and
    MODEL_PATH_CHAR_REASON in generate_report.py; tests/parity.test.py holds them equal. */
-const MODEL_PATH_REFUSED_CHARS = '\\u0000-\\u001f\\u007f\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
+const MODEL_PATH_REFUSED_CHARS = '\\u0000-\\u001f\\u007f-\\u009f\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
 const MODEL_PATH_CHAR_REASON = 'holds a control character or whitespace other than a plain space, which the printed command cannot carry intact';
 function modelPathCharReason(path) {
   return new RegExp(`[${MODEL_PATH_REFUSED_CHARS}]`).test(path) ? MODEL_PATH_CHAR_REASON : '';

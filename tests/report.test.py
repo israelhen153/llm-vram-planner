@@ -54,6 +54,7 @@ import sys
 import tempfile
 from xml.sax.saxutils import unescape
 import types
+import unicodedata
 import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -2736,9 +2737,10 @@ MODEL_PATH_FIX = "Give its absolute path on the GPU server instead, for example 
 # What JavaScript's \s matches (ECMAScript's WhiteSpace and LineTerminator), which the page's
 # field refuses too, so the report refuses it as well.
 JS_WHITESPACE = "\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-# Every character a model path may not hold, derived: the controls, and whatever Python or
+# Every character a model path may not hold, derived: Unicode's control characters
+# (category Cc, so U+0080 to U+009F as well as the ASCII ones), and whatever Python or
 # JavaScript calls whitespace, but a plain space.
-REFUSED_PATH_CHARS = sorted({chr(c) for c in range(32)} | {"\x7f"} | set(JS_WHITESPACE) - {" "}
+REFUSED_PATH_CHARS = sorted({c for c in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(c) == "Cc"} | set(JS_WHITESPACE) - {" "}
                             | {c for c in map(chr, range(sys.maxunicode + 1)) if c.isspace() and c != " "})
 REFUSED_PATH_SET = set(REFUSED_PATH_CHARS)
 

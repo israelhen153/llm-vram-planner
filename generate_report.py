@@ -885,7 +885,7 @@ def refuse_fp8_where_vllm_cannot(cfg):
 # PDF prints them as a space or breaks its line there, and a newline split the command, so
 # a command copied out of it was another command. index.html carries the same ranges and
 # the same words, and tests/parity.test.py holds the two equal.
-MODEL_PATH_REFUSED_CHARS = "\\u0000-\\u001f\\u007f\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"
+MODEL_PATH_REFUSED_CHARS = "\\u0000-\\u001f\\u007f-\\u009f\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"
 MODEL_PATH_CHAR_REASON = "holds a control character or whitespace other than a plain space, which the printed command cannot carry intact"
 
 

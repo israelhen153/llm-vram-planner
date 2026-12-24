@@ -368,8 +368,8 @@ JS_R27_NOTICE_WHY = "                                                 fallback: 
 
 PY_R27_PATH_CHARS = '    if re.search(f"[{MODEL_PATH_REFUSED_CHARS}]", model):\n        return MODEL_PATH_CHAR_REASON\n'
 JS_R27_FIELD_CHARS = '  if (modelPathCharReason(modelId)) {\n'
-PY_R27_PATH_RANGES = 'MODEL_PATH_REFUSED_CHARS = "\\\\u0000-\\\\u001f\\\\u007f\\\\u0085\\\\u00a0\\\\u1680\\\\u2000-\\\\u200a\\\\u2028\\\\u2029\\\\u202f\\\\u205f\\\\u3000\\\\ufeff"\n'
-JS_R27_PATH_RANGES = "const MODEL_PATH_REFUSED_CHARS = '\\\\u0000-\\\\u001f\\\\u007f\\\\u0085\\\\u00a0\\\\u1680\\\\u2000-\\\\u200a\\\\u2028\\\\u2029\\\\u202f\\\\u205f\\\\u3000\\\\ufeff';\n"
+PY_R27_PATH_RANGES = 'MODEL_PATH_REFUSED_CHARS = "\\\\u0000-\\\\u001f\\\\u007f-\\\\u009f\\\\u00a0\\\\u1680\\\\u2000-\\\\u200a\\\\u2028\\\\u2029\\\\u202f\\\\u205f\\\\u3000\\\\ufeff"\n'
+JS_R27_PATH_RANGES = "const MODEL_PATH_REFUSED_CHARS = '\\\\u0000-\\\\u001f\\\\u007f-\\\\u009f\\\\u00a0\\\\u1680\\\\u2000-\\\\u200a\\\\u2028\\\\u2029\\\\u202f\\\\u205f\\\\u3000\\\\ufeff';\n"
 PY_R27_UNCLOSED = '            while j < len(line) and line[j] != ch:\n'
 PY_R27_FONT_FITS = '        if need * size > width:\n'
 PY_R27_FONT_FLOOR = '            size = max(COMMAND_FONT_FLOOR, math.floor(width / need * 4) / 4)\n'

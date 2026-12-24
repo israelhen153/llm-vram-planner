@@ -142,6 +142,9 @@ S["C2 js: the page fetches a model id holding a control character or odd whitesp
 S["C3 both: the no-break space leaves the refused characters, in both engines alike"] = [
     (REPORT_PY, PY_R27_PATH_RANGES, PY_R27_PATH_RANGES.replace("\\\\u00a0", ""), 1),
     (INDEX_HTML, JS_R27_PATH_RANGES, JS_R27_PATH_RANGES.replace("\\\\u00a0", ""), 1)]
+S["C5 both: the refused controls stop at U+007F and U+0085 again, in both engines alike"] = [
+    (REPORT_PY, PY_R27_PATH_RANGES, PY_R27_PATH_RANGES.replace("\\\\u007f-\\\\u009f", "\\\\u007f\\\\u0085"), 1),
+    (INDEX_HTML, JS_R27_PATH_RANGES, JS_R27_PATH_RANGES.replace("\\\\u007f-\\\\u009f", "\\\\u007f\\\\u0085"), 1)]
 S["C4 py: an unclosed quote runs _shell_words() off the end of the line again"] = [
     (REPORT_PY, PY_R27_UNCLOSED, "            while line[j] != ch:\n", 1)]
 S["F1 py: the command font never shrinks, so a preset's long word is broken inside"] = [
