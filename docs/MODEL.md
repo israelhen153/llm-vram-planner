@@ -210,12 +210,12 @@ The aggregate figure is, and the UI shows it with the lower range measured batch
 
 The UI also shows the inverse of that optimism as an observed band: 40–91% of the ceiling, which is the 1.1–2.5× figure turned upside down. The band is not a promise — it is the spread of the measured batch entries in `benchmarks/data.json` against their matching saturated estimates, and the test suite re-derives it from that data so the displayed constants cannot drift from the evidence.
 
-Where that 15% comes from: both measurements are at 16K context, of Qwen3 8B and Qwen3 14B in a Q4_K file ([Hardware Corner](https://www.hardware-corner.net/gpu-ranking-local-llm/)). The answer depends on what you assume about the model:
+Where that 15% comes from: both measurements are at 16K context, of Qwen3 8B and Qwen3 14B at Q4_K_XL ([Hardware Corner](https://www.hardware-corner.net/gpu-ranking-local-llm/)). The tool has no Q4_K_XL setting; Q4_K_M is the closest. The answer depends on what you assume about the model. Both rows use 8 KV heads, a head dimension of 128 and a BF16 KV cache, and the percentages are taken before the speeds are rounded:
 
 | Assumed model | 8B, 104 tok/s measured | 14B, 69 tok/s measured |
 |---|---|---|
-| Real sizes: 8.19B with 36 layers, 14.77B with 40; Q4_K_M at 0.63 B/param | 93, 11% low | 59, 14% low |
-| As the test suite scores them: 8B and 14B, 32 layers, 0.5 B/param | 115, 11% high | 77, 12% high |
+| Real sizes: 8.19B with 36 layers, 14.77B with 40; Q4_K_M at 0.63 B/param | 93, 10% low | 59, 15% low |
+| As the test suite scores them: 8B and 14B, 32 layers, 0.5 B/param | 115, 10% high | 77, 12% high |
 
 The first row is the closer match to what was run. Earlier versions of this page said "within ~4%"; neither setup gives that.
 
