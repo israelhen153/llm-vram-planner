@@ -4688,6 +4688,10 @@ test('the default precision is FP8, and BF16 on a card vLLM has no FP8 weight ke
      reader's pick goes through the control's own onchange, read from the markup, and
      recalculate() is the part of it that runs syncPrecision(). */
   const onchange = (WEIGHT_SELECT.match(/onchange="(\w+)\(\)"/) || [])[1];
+  /* Two AMD cards the catalog does not have, one with an LLVM target the ROCm table does
+     not know and one with none: a default decided by a list of today's targets passed. */
+  const { gfx, ...noTarget } = GPU_TABLE['mi210-64'];
+  const cards = { ...GPU_TABLE, 'unknown-target': { ...noTarget, gfx: 'gfx000' }, 'no-target': noTarget };
   const page = (slug, pickBeforeLoad) => {
     const chosenSet = new Set();
     const options = WEIGHT_OPTION_TAGS.map((attrs, i) => {
@@ -4703,7 +4707,7 @@ test('the default precision is FP8, and BF16 on a card vLLM has no FP8 weight ke
     const els = { 'gpu-model': { value: slug }, 'weight-precision': { options } };
     let api;
     api = new Function('document', 'GPU_TABLE', 'recalculate',
-      `${src}; return { syncPrecision, choosePrecision };`)({ getElementById: (id) => els[id] }, GPU_TABLE,
+      `${src}; return { syncPrecision, choosePrecision };`)({ getElementById: (id) => els[id] }, cards,
       () => api.syncPrecision());
     // A link or restored state sets the control before the page's first recalculate().
     if (pickBeforeLoad !== undefined) options[pickBeforeLoad].selected = true;
@@ -4716,8 +4720,9 @@ test('the default precision is FP8, and BF16 on a card vLLM has no FP8 weight ke
     };
   };
   const at = (q) => WEIGHT_OPTIONS.findIndex(o => o.quantMethod === q);
-  const want = (slug) => at(BLOCKED.includes(slug) ? '' : 'fp8');
-  const slugs = Object.keys(GPU_TABLE);
+  const UNKNOWN = ['unknown-target', 'no-target'];
+  const want = (slug) => at([...BLOCKED, ...UNKNOWN].includes(slug) ? '' : 'fp8');
+  const slugs = Object.keys(cards);
   assert.ok(slugs.filter(s => BLOCKED.includes(s)).length === 3 && slugs.length > 3, 'the catalog lost a card this sweeps');
   for (const a of slugs) {
     assert.strictEqual(page(a).picked(), want(a), `${a}: the page loads on ${WEIGHT_OPTIONS[page(a).picked()].quantMethod || 'bf16'}`);
@@ -4816,13 +4821,14 @@ test('a model id with a control character or whitespace other than a space is re
   const decl = (re) => { const m = html.match(re); assert.ok(m, `${re} not found in index.html`); return m[0]; };
   const src = [decl(/^const MODEL_PATH_REFUSED_CHARS = .+;$/m), decl(/^const MODEL_PATH_CHAR_REASON = .+;$/m),
                decl(/^function modelPathCharReason\(path\) \{[\s\S]*?\n\}$/m), decl(/^async function fetchFromHuggingFace\(\) \{[\s\S]*?\n\}$/m)].join('\n');
-  for (const c of [...refused, ' ', '\u00e9']) {
-    const id = `org/a${c}b`, fetched = [];
+  // Both shapes a reader can type: skipping the rule for an absolute path once passed.
+  for (const [c, id] of [...refused, ' ', '\u00e9'].flatMap(c => [[c, `org/a${c}b`], [c, `/opt/a${c}b`]])) {
+    const fetched = [];
     const els = { 'hf-model-id': { value: id }, 'import-status': { className: '', innerHTML: '', textContent: '' } };
     const api = new Function('document', 'fetch', 'setHTML', 'parseModelConfig', `${src}; return { fetchFromHuggingFace, modelPathCharReason };`)(
       { getElementById: (k) => els[k] }, (url) => { fetched.push(url); return new Promise(() => {}); }, () => {}, () => {});
     api.fetchFromHuggingFace();
-    const bad = refused.includes(c), what = `a model id holding U+${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    const bad = refused.includes(c), what = `${id[0] === '/' ? 'an absolute path' : 'a model id'} holding U+${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
     assert.strictEqual(api.modelPathCharReason(id), bad ? reason : '', `${what}: the reason`);
     assert.strictEqual(fetched.length, bad ? 0 : 1, `${what}: ${bad ? 'fetched' : 'not fetched'}`);
     if (bad) assert.strictEqual(els['import-status'].textContent, `The model path ${JSON.stringify(id)} ${reason}.`, `${what}: the status line`);

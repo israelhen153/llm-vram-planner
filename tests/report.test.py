@@ -3199,6 +3199,7 @@ def check_fp8_is_refused_on_an_amd_target_the_planner_does_not_know():
             "target is not one this planner knows.")
     for row in (dict(base, gfx="gfx000"), {k: v for k, v in base.items() if k != "gfx"}):
         assert gr.fp8_weights_blocked(row) == want, (row.get("gfx"), gr.fp8_weights_blocked(row))
+        assert gr.default_precision(row) == "bf16", (row.get("gfx"), gr.default_precision(row))
         try:
             gr.refuse_fp8_where_vllm_cannot({"gpu": row, "quant": "fp8", "bpp": 1})
         except gr.PlanRefused as refused:
