@@ -80,7 +80,7 @@ Run `./tests/run.sh` to check the math yourself.
 
 Things it does not model yet, listed because finding out the hard way is worse:
 
-- **Pipeline parallel and multi-node.** TP and DP only. Single-node assumptions throughout. One surface disagrees and is simply wrong: the "Layers per device" tile divides layers by the device count, which is pipeline-parallel arithmetic on a command that never emits it. The tile says so; the fix is queued.
+- **Pipeline parallel and multi-node.** TP and DP only. Single-node assumptions throughout. Under TP × DP every device holds a slice of every layer, so the page states no per-device layer count: the "Layers per device" tile and the per-card layer ranges divided layers by the device count, which is pipeline-parallel arithmetic on a command that never emits it, and both were removed.
 - **CPU/NVMe offload.** If it doesn't fit in VRAM, the answer here is "it doesn't fit".
 - **AMD throughput, and hardware and engines beyond NVIDIA, AMD and vLLM.** The five AMD cards get the full VRAM breakdown, fit verdict, a vLLM command that runs vLLM's own ROCm image, and cost where a price is confirmed or the reason where none is, but no speed figures: no ROCm memory-bandwidth or compute utilisation measurements are published to base them on, and borrowing NVIDIA's would be a guess. Apple Silicon, llama.cpp and MLX are not planned — see [ROADMAP.md](ROADMAP.md) for why.
 - **Speculative decoding and MTP.** Both change the throughput picture substantially and neither is modelled.
@@ -105,8 +105,9 @@ Download `index.html`. Open in any browser. Done.
 ### Generate a PDF report
 ```bash
 pip install reportlab pyyaml
-python generate_report.py --preset gemma4-26b --gpu a100-40 --prec awq --fp8-kv
+python generate_report.py --preset gemma4-26b --gpu a100-40 --fp8-kv
 ```
+Without `--prec`, the weights are FP8, which vLLM can load from the preset's own checkpoint, or BF16 on a card vLLM has no FP8 weight kernel for. The page starts the same way. A `--json` config that names a preset gets the same default when it gives neither `bpp` nor `quant`; `"bpp": 2` asks for BF16.
 
 ### Share a configuration
 Every slider change updates the URL. Copy it, send it to a teammate — they see exactly what you see.
