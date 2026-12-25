@@ -107,7 +107,7 @@ Download `index.html`. Open in any browser. Done.
 pip install reportlab pyyaml
 python generate_report.py --preset gemma4-26b --gpu a100-40 --fp8-kv
 ```
-Without `--prec`, the weights are FP8, which vLLM can load from the preset's own checkpoint, or BF16 on a card vLLM has no FP8 weight kernel for. The page starts the same way.
+Without `--prec`, the weights are FP8, which vLLM can load from the preset's own checkpoint, or BF16 on a card vLLM has no FP8 weight kernel for. The page starts the same way. A `--json` config that names a preset gets the same default when it gives neither `bpp` nor `quant`; `"bpp": 2` asks for BF16.
 
 ### Share a configuration
 Every slider change updates the URL. Copy it, send it to a teammate — they see exactly what you see.

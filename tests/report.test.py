@@ -929,7 +929,9 @@ def builder_cfgs(gpu_key):
     """cfg from each of the four builder paths, for one card."""
     out = {"from_cli_args": gr.from_cli_args(
         dict_args(cli_args_for("llama31-8b"), gpu=gpu_key))}
-    path = write_json({"preset": "llama31-8b", "gpu": gpu_key})
+    # At BF16: the probe card's made-up vendor serves no quantization, so the default,
+    # FP8, is refused there before perfKey can be read.
+    path = write_json({"preset": "llama31-8b", "gpu": gpu_key, "bpp": 2})
     try:
         out["from_json"] = gr.from_json(path)
     finally:
@@ -3243,6 +3245,8 @@ print("\nThe default precision follows the card")
 # The README's statement of the default, a public claim pinned as a literal.
 README_DEFAULT = ("Without `--prec`, the weights are FP8, which vLLM can load from the preset's own "
                   "checkpoint, or BF16 on a card vLLM has no FP8 weight kernel for.")
+README_JSON_DEFAULT = ("A `--json` config that names a preset gets the same default when it gives neither "
+                       "`bpp` nor `quant`; `\"bpp\": 2` asks for BF16.")
 
 
 def check_the_cli_default_precision_follows_the_card():
@@ -3718,9 +3722,10 @@ test("a JSON config at one byte per parameter is FP8 in the command; a width wit
 # A JSON config's precision, as the owner decided it (2026-09-27, decision desk A1, A2,
 # A3): only a quantization vLLM v0.30.0 serves on the card's vendor; the width comes
 # from the method where the method fixes it (one width in --prec's table, or any of
-# vLLM's FP8 methods, at one byte); the plan never guesses; and a config naming nothing
-# is the BF16 checkpoint its command loads. The lists, the FP8 methods and the
-# refusals' words are the contract.
+# vLLM's FP8 methods, at one byte); the plan never guesses; and a config naming neither a
+# precision nor a preset is the BF16 checkpoint its command loads. One that names a preset
+# and no precision takes the card's default, as --preset does (the owner's decision,
+# 2026-12-25). The lists, the FP8 methods and the refusals' words are the contract.
 VLLM_QUANTIZATIONS_CONTRACT = {
     "nvidia": ("awq", "auto_awq", "fp8", "fbgemm_fp8", "fp_quant", "modelopt", "modelopt_fp4", "modelopt_mxfp8",
                "modelopt_mixed", "auto_gptq", "gptq", "gptq_marlin", "awq_marlin", "humming", "compressed-tensors",
@@ -3824,9 +3829,13 @@ JSON_MODELS = (min((k for k, p in gr.PRESETS.items() if gr.arch_fields(p).get("a
                min((k for k, p in gr.PRESETS.items() if gr.arch_fields(p).get("active", 100) < 100), key=JSON_SIZES.get))
 
 
-def json_precision_on(quant, bpp, row):
+def json_precision_on(quant, bpp, row, preset):
     """json_precision() on this card: FP8 weights on a card that can't run them get the
-    FP8 refusal instead."""
+    FP8 refusal instead. A config that names a preset and no precision (no width, and a
+    quantization absent, null or blank) gets the card's default: FP8, or BF16 on the
+    three gated cards."""
+    if preset and bpp is None and (quant is ABSENT or not (quant or "").strip()):
+        return (2, "") if any(row is gr.GPUS[slug] for slug in FP8_GATED) else (1, "fp8")
     want = json_precision(None if quant is ABSENT else quant, bpp, row["vendor"])
     # FP8 by an FP8 method's name, or by one byte per parameter with no method named.
     if isinstance(want, tuple) and (want[1] in FP8_METHODS_CONTRACT or (want[0] == 1 and not want[1])) \
@@ -3874,7 +3883,7 @@ def check_a_json_configs_precision_is_what_its_method_fixes_or_refused():
                         raw["bpp"] = bpp
                     if hf:
                         raw["hf_model"] = hf
-                    want = json_precision_on(quant, bpp, row)
+                    want = json_precision_on(quant, bpp, row, branch == 0)
                     with open(config, "w") as f:
                         json.dump(raw, f)
                     try:
@@ -3923,11 +3932,61 @@ def check_a_model_id_never_sets_the_width():
                 if hf:
                     raw["hf_model"] = hf
                 got = json_config_outcome(config, raw)
-                assert got == json_precision_on(quant, None, row), (slug, model, branch, quant, hf, got)
+                assert got == json_precision_on(quant, None, row, branch == 0), (slug, model, branch, quant, hf, got)
 
 test("a JSON config's model id never sets its width: without \"bpp\", every quantization is judged the same "
      "whatever quantization its model id names",
      check_a_model_id_never_sets_the_width)
+
+
+def check_a_json_preset_without_a_precision_plans_what_the_cli_plans():
+    """{"preset": ..., "gpu": ...} and --preset ... --gpu ... are one request. The JSON one
+    planned BF16 while the command line planned FP8, so the same preset on the same card
+    got two answers. Every preset on every card, with the quantization absent, null, empty
+    and blank: the same precision, sizing and command as the command line's. Naming no
+    preset, or one the planner doesn't have, is not naming a preset: the config's own
+    fields still plan BF16. A width alone still decides: 2 is BF16 on every card. And a
+    quantization of the wrong type is still an error that names its key, not a blank."""
+    parser = gr.build_parser()
+    own = gr.arch_fields(gr.PRESETS["llama31-8b"])
+
+    def load(raw):
+        with open(config, "w") as f:
+            json.dump(raw, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return gr.from_json(config)
+
+    with tempfile.TemporaryDirectory() as d:
+        config = os.path.join(d, "c.json")
+        for slug in gr.GPUS:
+            want = (2, "") if slug in FP8_GATED else (1, "fp8")
+            for preset in gr.PRESETS:
+                cli = gr.from_cli_args(parser.parse_args(["--preset", preset, "--gpu", slug]))
+                comp = gr.compute(cli)
+                for blank in ({}, {"quant": None}, {"quant": ""}, {"quant": "  "}):
+                    cfg = load(dict({"preset": preset, "gpu": slug, "ctx": cli["ctx"], "conc": cli["conc"]}, **blank))
+                    where = f"{preset} on {slug}, {blank}"
+                    assert (cfg["bpp"], cfg.get("quant") or "") == want, f"{where}: {cfg['bpp']}/{cfg.get('quant')!r}"
+                    got = gr.compute(cfg)
+                    assert got == comp, f"{where}: sized unlike the command line's plan"
+                    if comp["fits"]:
+                        assert gr.build_vllm_cmd(cfg, got) == gr.build_vllm_cmd(cli, comp), f"{where}: another command"
+            for raw in (own, dict(own, preset="no-such-preset"), {"preset": "llama31-8b", "bpp": 2},
+                        {"preset": "llama31-8b", "bpp": 2.0, "quant": ""}):
+                cfg = load(dict(raw, gpu=slug))
+                assert (cfg["bpp"], cfg.get("quant") or "") == (2, ""), (slug, raw, cfg["bpp"], cfg.get("quant"))
+        for bad in (False, 0, [], {}):
+            try:
+                cfg = load({"preset": "llama31-8b", "gpu": "h100-80", "quant": bad})
+            except TypeError as e:
+                assert "cfg['quant']" in str(e), (bad, str(e))
+            else:
+                raise AssertionError(f'"quant": {bad!r} was planned as {cfg["bpp"]}/{cfg["quant"]!r}')
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert README_JSON_DEFAULT in readme, "README.md does not state a JSON config's default precision"
+
+test("a JSON config that names a preset and no precision plans what the command line plans for it",
+     check_a_json_preset_without_a_precision_plans_what_the_cli_plans)
 
 
 def check_the_cli_refuses_a_json_width_with_exit_2():

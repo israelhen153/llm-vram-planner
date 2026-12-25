@@ -1959,7 +1959,9 @@ def validate_arch(cfg):
     # the method where the method fixes it, and the plan never guesses. A config that
     # gave no "bpp" was sized at 0.5 whatever it named, so {"quant": "fp8"} planned
     # half the weights its command loads, and a config naming nothing planned a
-    # quarter of the BF16 checkpoint its command loads.
+    # quarter of the BF16 checkpoint its command loads. A config that names a preset and
+    # no precision arrives with the card's default already filled in by from_json(), so
+    # BF16 for naming nothing is for a config with no known preset.
     quant, bpp = cfg.get("quant") or "", cfg.get("bpp")
     # A width of 0 or less sized the weights at 0 GB or below whenever a method took any
     # width (GGUF, or one the planner doesn't know), and wrote a PDF for it.
@@ -2027,7 +2029,15 @@ def from_json(path):
         # ctx/conc/kv_bpp/etc. already follow below. Selecting a preset sets
         # defaults, it doesn't lock them.
         cfg.update({k: v for k, v in raw.items() if k not in REQUEST_KEYS})
-        # The width only if the JSON gave one: validate_arch() decides a missing one.
+        # A preset and no precision is the same request as --preset with no --prec, so it
+        # gets the same weights, the card's default (the owner's decision, 2026-12-25):
+        # it planned BF16 where the command line planned FP8. A blank "quant" names none;
+        # one of the wrong type is left for validate_arch() to name.
+        quant = raw.get("quant")
+        if "bpp" not in raw and (quant is None or isinstance(quant, str) and not quant.strip()):
+            cfg["bpp"], cfg["quant"] = PRECISIONS[default_precision(gpu)]
+        # A width the JSON gave wins; with only a quantization named, validate_arch()
+        # decides the width.
         if "bpp" in raw:
             cfg["bpp"] = raw["bpp"]
         cfg.update({
@@ -2133,7 +2143,8 @@ def gguf_widths():
 
 
 def default_precision(gpu):
-    """--prec when none is given, which depends on the card: FP8, which vLLM v0.30.0
+    """The precision when none is given, by --prec or by a JSON config that names a
+    preset, which depends on the card: FP8, which vLLM v0.30.0
     loads from a preset's own checkpoint, quantizing BF16 weights as it loads them, or
     BF16 on a card it has no FP8 weight kernel for. It was AWQ, and a preset's repo is no AWQ checkpoint, so the
     default plan's command did not load (docs/research/fp8-on-load.md)."""
