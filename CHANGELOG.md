@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.2 — 2026-12-25
+
+### Removed
+
+- **The page's per-device layer count:** the "Layers per device" tile at 5 or more devices, and the
+  layer range on each card at 2 to 4. The printed command never splits a model by layers. It uses
+  tensor and data parallelism, where every device holds a slice of every layer. The memory, speed
+  and cost figures do not change, and the PDF report never showed the count.
+
 ## v1.1.1 — 2026-12-25
 
 The default command now loads. **Default plans show twice the weight memory they did, and may
