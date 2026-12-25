@@ -1,5 +1,46 @@
 # Changelog
 
+## v1.1.1 — 2026-12-25
+
+The default command now loads. **Default plans show twice the weight memory they did, and may
+need more GPUs:** v1.1.0 sized them for a 4-bit checkpoint that its own command did not name.
+
+### Fixed
+
+- **The default precision is FP8,** on the page, on the command line and in the menu. It was AWQ
+  4-bit, and a preset's repository is not an AWQ checkpoint, so the default command failed at
+  startup. vLLM v0.30.0 quantizes to FP8 as it loads. On the MI210, MI250X and RX 7900 XTX, where
+  it has no FP8 weight kernel, the default is BF16. This was traced in vLLM's source, not run on
+  each card ([docs/research/fp8-on-load.md](docs/research/fp8-on-load.md)).
+- **AWQ, GPTQ and GGUF on a preset** no longer name the preset's own repository, which holds none
+  of them. The command names a stand-in path, under a comment that says to replace it. A model
+  path you give is never replaced.
+- **A BF16 you picked on the page** stays when you change cards. It could turn into FP8.
+- **A shared link whose FP8 can't run on its card** now says so. It became BF16 without a word.
+- **A command copied out of the PDF** pastes as one command. Long lines broke it, and so did a
+  page break.
+- **A model path with a control character, or whitespace other than a plain space,** is refused
+  with the reason. The printed command could not carry it.
+- **A GGUF plan at one byte per parameter** is no longer refused as FP8 on a card that can't run
+  FP8 weights.
+
+### Changed
+
+- **A JSON config that names a preset and no precision** plans the same default as the command
+  line. It planned BF16. Add `"bpp": 2` to keep BF16. If your `hf_model` is already quantized,
+  name its method, for example `"quant": "awq"`.
+
+- **The README's single-stream accuracy claim** said within about 4%. It is within 15%, on two
+  measurements, both made with llama.cpp and not vLLM. The estimates run 10–15% low with those
+  models' real sizes, and 10–12% high as the test suite scores them. No figure in the tool moved.
+
+### Known issues
+
+- **A precision given in the wrong place is ignored without a warning:** `--prec` beside `--json`,
+  or a JSON key the tool does not know, such as `"prec"` or `"quantization"`. With a preset, the
+  plan is then the new default, FP8 on most cards, where v1.1.0 planned BF16. Use `"quant"` and
+  `"bpp"`.
+
 ## v1.1.0 — 2026-09-30
 
 AMD GPUs, correct figures above 8 GPUs, and prices that say where they came from. Everything
