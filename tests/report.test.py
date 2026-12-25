@@ -41,6 +41,7 @@ Checked:
 
 Run:  python3 tests/report.test.py
 """
+import base64
 import contextlib
 from datetime import datetime, timedelta
 import io
@@ -56,6 +57,7 @@ from xml.sax.saxutils import unescape
 import types
 import unicodedata
 import unittest.mock
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -3987,6 +3989,87 @@ def check_a_json_preset_without_a_precision_plans_what_the_cli_plans():
 
 test("a JSON config that names a preset and no precision plans what the command line plans for it",
      check_a_json_preset_without_a_precision_plans_what_the_cli_plans)
+
+
+# Every other setting a JSON config can carry, each at a value that isn't its default. An
+# attention mode comes with the parameter it needs.
+JSON_OTHER_SETTINGS = {
+    "params": 9, "active": 50, "layers": 40, "kv_heads": 4, "h_dim": 64, "shared_exp": 1,
+    "attn": {"attn": "mla", "mla_dim": 576}, "mla_dim": 576,
+    "swa_win": {"attn": "swa", "swa_win": 4096, "swa_local": 16}, "swa_local": 16,
+    "max_ctx": 65536, "shared_prefix": 512, "prefix_caching": True,
+    "ctx": 32768, "conc": 16, "n_gpu": 4, "nvlink": False, "kv_bpp": 1,
+    "hf_model": "/opt/models/mine", "model_name": "Mine", "not_a_field": 1,
+}
+
+
+def check_no_other_setting_turns_a_json_presets_default_off():
+    """The default was tried with a preset, a card and little else, so one that gave way to
+    a context length, a concurrency, NVLink off, a model name or an overridden size passed.
+    Every setting a config can carry, from the planner's own lists, alone and all at once,
+    on a card that runs FP8 and one that can't. So did one that wanted "gpu" present and
+    known, that took only spaces for a blank, that read "bpp": null as no width, and that
+    gave FP8 to an AMD card the ROCm table doesn't know."""
+    want_keys = (set(gr.ARCH_TYPES) | gr.REQUEST_KEYS) - {"preset", "gpu", "bpp", "quant"} | {"model_name", "not_a_field"}
+    assert set(JSON_OTHER_SETTINGS) == want_keys, sorted(set(JSON_OTHER_SETTINGS) ^ want_keys)
+    settings = {k: v if isinstance(v, dict) else {k: v} for k, v in JSON_OTHER_SETTINGS.items()}
+    settings["all at once"] = {k: v for part in settings.values() for k, v in part.items()}
+    probe = "__unknown_target_probe"
+    with tempfile.TemporaryDirectory() as d:
+        config = os.path.join(d, "c.json")
+        for slug, want in (("h100-80", (1, "fp8")), ("mi210-64", (2, ""))):
+            for name, extra in settings.items():
+                got = json_config_outcome(config, dict({"preset": "llama31-8b", "gpu": slug}, **extra))
+                assert got == want, (slug, name, got)
+            for blank in ("\t", "\n", " \r\n "):
+                got = json_config_outcome(config, {"preset": "llama31-8b", "gpu": slug, "quant": blank})
+                assert got == want, (slug, blank, got)
+        assert not gr.fp8_weights_blocked(gr.GPUS[gr.DEFAULT_GPU_KEY]), "the default card's default is FP8"
+        for raw in ({"preset": "llama31-8b"}, {"preset": "llama31-8b", "gpu": "no-such-card"}):
+            assert json_config_outcome(config, raw) == (1, "fp8"), (raw, json_config_outcome(config, raw))
+        try:
+            got = json_config_outcome(config, {"preset": "llama31-8b", "gpu": "h100-80", "bpp": None})
+        except TypeError as e:
+            assert "cfg['bpp']" in str(e), str(e)
+        else:
+            raise AssertionError(f'"bpp": null was planned as {got}')
+        gr.GPUS[probe] = dict(gr.GPUS["mi300x-192"], name="Unknown-target card", gfx="gfx000")
+        try:
+            assert json_config_outcome(config, {"preset": "llama31-8b", "gpu": probe}) == (2, "")
+        finally:
+            del gr.GPUS[probe]
+
+test("no other setting in a JSON config turns a preset's default precision off",
+     check_no_other_setting_turns_a_json_presets_default_off)
+
+
+def pdf_page_text(path):
+    """The text a PDF this tool wrote draws: its compressed streams, unpacked. No PDF
+    reader is needed to run the suite."""
+    with open(path, "rb") as f:
+        streams = re.findall(rb"stream\r?\n(.*?)~>\s*endstream", f.read(), re.S)
+    text = b"\n".join(zlib.decompress(base64.a85decode(b"".join(s.split()))) for s in streams)
+    return text.decode("latin-1")
+
+
+def check_the_json_command_line_plans_the_default():
+    """The script itself, run with --json on a card that runs FP8 and one that can't: the
+    command its PDF prints. Only from_json() was asked, so an entry point that changed its
+    answer passed."""
+    with tempfile.TemporaryDirectory() as d:
+        for slug, fp8 in (("h100-80", True), ("mi210-64", False)):
+            config, out = os.path.join(d, f"{slug}.json"), os.path.join(d, f"{slug}.pdf")
+            with open(config, "w") as f:
+                json.dump({"preset": "llama31-8b", "gpu": slug}, f)
+            run = subprocess.run([sys.executable, os.path.join(ROOT, "generate_report.py"), "--json", config, "-o", out],
+                                 capture_output=True, text=True)
+            assert run.returncode == 0, (slug, run.stderr[-300:])
+            text = pdf_page_text(out)
+            assert "--max-model-len" in text, f"{slug}: no command was read out of the PDF"
+            assert ("--quantization fp8" in text) == fp8 and ("--quantization" in text) == fp8, slug
+
+test("--json on the command line plans a preset's default precision",
+     check_the_json_command_line_plans_the_default)
 
 
 def check_the_cli_refuses_a_json_width_with_exit_2():
